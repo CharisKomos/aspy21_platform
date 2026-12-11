@@ -210,7 +210,9 @@ def test(override: ConnectionOverride) -> dict[str, Any]:
 
     try:
         with LiveBackend(settings=settings) as backend:
-            found = backend.client().search(tag="*", limit=5)
+            # One tag proves the chain works. The limit is sent to IP.21 as
+            # Browse's max, so the historian itself stops after one name.
+            found = backend.client().search(tag="*", limit=1)
     except Exception as exc:
         from series import classify
 
@@ -253,7 +255,7 @@ def test(override: ConnectionOverride) -> dict[str, Any]:
             "steps": steps,
         }
 
-    record("datasource", True, f"A tag browse returned {tag_count} tag(s).")
+    record("datasource", True, "A one-tag browse returned a tag, so tags are visible.")
     return {
         "ok": True,
         "base_url": settings.base_url,
@@ -267,8 +269,19 @@ def test(override: ConnectionOverride) -> dict[str, Any]:
 
 
 def settings_or_default(override: ConnectionOverride | None) -> Settings:
-    """Settings for a request: the override if given, otherwise the process-wide ones."""
+    """Settings for a request: the override if given, otherwise the process-wide ones.
+
+    In relay mode there are no process-wide ones, so a request without a
+    connection is refused rather than quietly answered from the mock.
+    """
     if override is None:
+        if SETTINGS.relay:
+            raise ConnectionError_(
+                "configuration",
+                "This gateway keeps no historian connection of its own (relay mode). "
+                "Send the connection with the request.",
+                "settings",
+            )
         return SETTINGS
     settings, _ = resolve(override)
     return settings

@@ -75,3 +75,9 @@ jobs:
         # Starts a localhost server speaking the IP.21 wire format and points
         # ASPY21_MODE=live at it: real sockets, real auth headers, loopback only.
         run: python selftest_live.py
+
+      - name: Run self-test (relay mode)
+        # Relay mode keeps no connection: checks that nothing from the
+        # environment is held, calls without a connection are refused, the
+        # connection test asks for one tag, and the address stays out of logs.
+        run: python selftest_relay.py

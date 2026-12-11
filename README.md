@@ -234,6 +234,29 @@ Nothing about a supplied connection is stored here — it belongs to the caller,
 password included. That also means credentials cross the network on every call, so
 keep the gateway on a private network or behind TLS.
 
+### Relay mode: a gateway that holds nothing
+
+Set `ASPY21_MODE=relay` when another application owns every connection (DeMAICo
+does: its admins define the data sources, encrypted, in its own database). In relay
+mode the gateway:
+
+- keeps **no** address, username or password of its own: `ASPY21_BASE_URL`,
+  `ASPY21_USERNAME`, `ASPY21_PASSWORD`, the saved settings file and the credential
+  store are all ignored;
+- refuses `/api/v1/series`, `/api/v1/tags` and `/api/v1/sql/*` calls that arrive
+  without a `connection`, instead of answering from the mock;
+- switches the interactive dashboard's operations off (`409`), since they need a
+  connection of the process's own;
+- writes no historian address to its log: aspy21's and httpx's request lines are
+  off unless `ASPY21_LIBRARY_LOG_LEVEL=INFO`, and any URL they do log has its
+  address replaced by `<historian>`.
+
+In production, publish no port for the gateway: only the calling application needs
+to reach it, over the private container network.
+
+The connection test asks the historian for **one** tag (Browse `max=1`). It proves
+the address, credentials and datasource without listing anything.
+
 Full request/response reference, including the error table:
 [ENDPOINTS.md](ENDPOINTS.md#post-apiv1series).
 
@@ -463,7 +486,7 @@ changing anything:
 
 | Variable | Meaning |
 |---|---|
-| `ASPY21_MODE` | `mock` or `live` |
+| `ASPY21_MODE` | `mock`, `live` or `relay` (holds no connection; see [Relay mode](#relay-mode-a-gateway-that-holds-nothing)) |
 | `ASPY21_BASE_URL` | ProcessData REST root, e.g. `https://aspen.yourplant.local/ProcessData` |
 | `ASPY21_DATASOURCE` | IP.21 datasource name. Reads fall back to the server default; `search()` usually needs it |
 | `ASPY21_AUTH_SCHEME` | `basic` (default), `ntlm`, `negotiate` or `none` — see [Authentication](#authentication) |
@@ -474,6 +497,7 @@ changing anything:
 | `ASPY21_VERIFY_SSL` | `false` disables certificate checks. Prefer `ASPY21_CA_BUNDLE` |
 | `ASPY21_CA_BUNDLE` | Path to a CA bundle, for internal certificate authorities |
 | `ASPY21_CONFIG` | Path to the settings file (default `aspy21.local.json`) |
+| `ASPY21_LIBRARY_LOG_LEVEL` | Log level for aspy21, httpx and httpcore (default `WARNING`). Their URLs are logged with the address replaced either way |
 
 Environment variables are how you configure a **container**, which has no credential
 store to read from.
