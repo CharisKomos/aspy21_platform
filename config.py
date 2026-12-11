@@ -212,6 +212,16 @@ class Settings:
         return self.mode == "live"
 
     @property
+    def relay(self) -> bool:
+        """Relay mode: this process holds no historian connection of its own.
+
+        Every machine-facing call must carry its own ``connection``; nothing about
+        it is kept after the call. The interactive dashboard, which needs a
+        connection of its own, is switched off.
+        """
+        return self.mode == "relay"
+
+    @property
     def credentials(self) -> tuple[str, str] | None:
         """Username and password, or None when going out anonymous."""
         if self.live and self.auth_scheme != AUTH_NONE and self.username:
@@ -272,10 +282,10 @@ def load_settings(config: dict[str, Any] | None = None) -> Settings:
         return str(value).strip() if value is not None else default
 
     mode = setting("ASPY21_MODE", "mode", "mock").lower()
-    if mode not in {"mock", "live"}:
+    if mode not in {"mock", "live", "relay"}:
         raise ConfigError(
             f"mode={mode!r} is not valid (from "
-            f"{'ASPY21_MODE' if _env('ASPY21_MODE') else path}). Use 'mock' or 'live'."
+            f"{'ASPY21_MODE' if _env('ASPY21_MODE') else path}). Use 'mock', 'live' or 'relay'."
         )
 
     if mode == "mock":
@@ -294,6 +304,31 @@ def load_settings(config: dict[str, Any] | None = None) -> Settings:
             sql_dir=_env("ASPY21_SQL_DIR") or str(Path(__file__).with_name("sql")),
             sql_allow_writes=_env("ASPY21_SQL_ALLOW_WRITES").lower() in _TRUE,
             config_file=path if saved else "",
+        )
+
+    if mode == "relay":
+        # No address, no username, no password, no saved file: the calling
+        # application owns every connection and sends it with each request.
+        # Anything in the environment or a saved file is deliberately ignored,
+        # so a stray ASPY21_PASSWORD cannot end up held by this process.
+        timeout_raw = _env("ASPY21_TIMEOUT") or "30"
+        try:
+            timeout = float(timeout_raw)
+        except ValueError as exc:
+            raise ConfigError(f"timeout={timeout_raw!r} is not a number.") from exc
+        return Settings(
+            mode="relay",
+            base_url="",
+            datasource="",
+            username="",
+            password="",
+            timeout=timeout if timeout > 0 else 30.0,
+            verify_ssl=True,
+            ca_bundle="",
+            timezone="UTC",
+            sql_dir=_env("ASPY21_SQL_DIR") or str(Path(__file__).with_name("sql")),
+            sql_allow_writes=False,
+            config_file="",
         )
 
     base_url = setting("ASPY21_BASE_URL", "base_url").rstrip("/")

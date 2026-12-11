@@ -206,6 +206,10 @@ def open_backend(fail_status: int | None = None, settings: Settings | None = Non
     process just uses it and forgets it.
     """
     active = settings or SETTINGS
+    if active.relay:
+        # Falling through to the mock here would answer a real request with
+        # invented data. Callers must pass the request's own settings.
+        raise RuntimeError("relay mode has no backend of its own; pass the request's settings")
     if active.live:
         return LiveBackend(settings=active)
     return MockBackend(fail_status=fail_status)

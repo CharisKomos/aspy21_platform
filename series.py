@@ -355,7 +355,9 @@ def api_v1_tags(payload: TagBrowseRequest) -> dict[str, Any]:
             )
         except Exception as exc:
             kind, message = classify(exc, active)
-            logger.warning("tag browse failed (%s): %s", kind, exc)
+            # The exception text names the historian's address. Log what went
+            # wrong, not where: the caller gets the full message in the reply.
+            logger.warning("tag browse failed (%s): %s", kind, type(exc).__name__)
             raise HTTPException(
                 status_code=502,
                 detail={"error_kind": kind, "message": message, "base_url": active.base_url},
@@ -489,7 +491,9 @@ def api_sql(payload: SqlRequest) -> dict[str, Any]:
             body = response.json()
         except Exception as exc:
             kind, message = classify(exc, active)
-            logger.warning("sql script failed (%s): %s", kind, exc)
+            # The exception text names the historian's address. Log what went
+            # wrong, not where: the caller gets the full message in the reply.
+            logger.warning("sql script failed (%s): %s", kind, type(exc).__name__)
             raise HTTPException(
                 status_code=502,
                 detail={
@@ -612,7 +616,9 @@ def api_series(payload: SeriesRequest) -> SeriesResponse:
             )
         except Exception as exc:
             kind, message = classify(exc, active)
-            logger.warning("series read failed (%s): %s", kind, exc)
+            # The exception text names the historian's address. Log what went
+            # wrong, not where: the caller gets the full message in the reply.
+            logger.warning("series read failed (%s): %s", kind, type(exc).__name__)
             raise HTTPException(
                 status_code=502,
                 detail={

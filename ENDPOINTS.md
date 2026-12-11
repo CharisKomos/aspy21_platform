@@ -342,8 +342,15 @@ catch. Read `ok`, and when false `failed_step` and `message`:
   "steps": [ { "step": "network", "ok": false, "detail": "…" } ] }
 ```
 
-A success also reports the `base_url` that was discovered and how many tags a
-browse returned, which is what confirms the datasource name is right.
+A success also reports the `base_url` that was discovered and that a tag browse
+returned a tag, which is what confirms the datasource name is right. The browse asks
+for **one** tag (`max=1`, applied by IP.21 itself): it is a test, not a listing.
+
+Send the discovered `base_url` back as `host` on later calls and the endpoint search
+is skipped: a full URL is used as given.
+
+In relay mode (`ASPY21_MODE=relay`) every `/api/v1` call must carry a `connection`;
+one without is refused with `502` and `error_kind: "configuration"`.
 
 ---
 

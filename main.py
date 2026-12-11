@@ -19,6 +19,8 @@ executors are identical in both modes -- only the transport changes.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import time
 import traceback
 from pathlib import Path
@@ -28,7 +30,7 @@ import aspy21
 import httpx
 import pandas as pd
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -51,6 +53,33 @@ from series import router as series_router
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("aspy21-demo")
 
+# aspy21 logs every request URL at INFO ("Browse request: GET https://host/..."),
+# and httpx does the same for each call it makes. Those lines name the
+# historian's address, which the calling application keeps encrypted, so they
+# stay off unless someone asks for them while troubleshooting.
+_LIBRARY_LOG_LEVEL = (os.getenv("ASPY21_LIBRARY_LOG_LEVEL") or "WARNING").strip().upper()
+for _name in ("aspy21", "httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(getattr(logging, _LIBRARY_LOG_LEVEL, logging.WARNING))
+
+# Turning the level down is not enough: aspy21 also logs failures at ERROR, with
+# the full request URL in the text. So every record from these libraries has the
+# address in any URL replaced before a handler sees it. A record factory rather
+# than a handler filter, so it holds whatever handlers are attached later.
+_URL_ADDRESS = re.compile(r"\b(https?://)[^/\s'\"]+")
+_REDACTED_LOGGERS = ("aspy21", "httpx", "httpcore")
+_base_record_factory = logging.getLogRecordFactory()
+
+
+def _redacting_record_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+    record = _base_record_factory(*args, **kwargs)
+    if record.name.split(".", 1)[0] in _REDACTED_LOGGERS:
+        record.msg = _URL_ADDRESS.sub(r"\1<historian>", record.getMessage())
+        record.args = None
+    return record
+
+
+logging.setLogRecordFactory(_redacting_record_factory)
+
 BASE_DIR = Path(__file__).parent
 
 app = FastAPI(
@@ -69,6 +98,28 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 # The machine-facing ingest contract. Separate from the dashboard's own API on
 # purpose: /api/execute answers a person, /api/v1/series answers a poller.
 app.include_router(series_router)
+
+
+# Paths that need a connection of this process's own: the interactive dashboard's
+# operations and tag picker. In relay mode there is none, so they are refused
+# rather than answered from the mock.
+_NEEDS_OWN_CONNECTION = ("/api/execute", "/api/tags")
+
+
+@app.middleware("http")
+async def refuse_demo_in_relay_mode(request: Request, call_next):  # type: ignore[no-untyped-def]
+    if SETTINGS.relay and request.url.path in _NEEDS_OWN_CONNECTION:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (
+                    "This gateway runs in relay mode: it keeps no historian connection, "
+                    "so the interactive dashboard is off. Use the /api/v1 endpoints with "
+                    "a connection in each request."
+                )
+            },
+        )
+    return await call_next(request)
 
 
 class ExecuteRequest(BaseModel):
@@ -387,6 +438,10 @@ def api_health() -> dict[str, Any]:
         "auth_configured": SETTINGS.auth_configured,
         "auth_scheme": SETTINGS.auth_scheme,
     }
+
+    if SETTINGS.relay:
+        # Nothing of its own to check: each call brings its own connection.
+        return {**base, "status": "ok", "relay": True, "real_network_calls": 0}
 
     if not SETTINGS.live:
         with open_backend() as backend:
